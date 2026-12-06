@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>原子構造 ビジュアルクイズ</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  canvas { display: block; }
+  @keyframes fadeIn { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+  .fade-in { animation: fadeIn 0.3s ease; }
+  .btn-choice { transition: all 0.2s; }
+  .btn-choice:disabled { cursor: not-allowed; }
+  .btn-correct { background-color: #059669 !important; color: white !important; }
+  .btn-wrong { background-color: #dc2626 !important; color: white !important; }
+  .period-row { display: flex; gap: 1px; }
+  .pt-cell {
+    width: 20px; height: 20px; font-size: 7px; font-weight: bold;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 2px; border: 1px solid transparent; cursor: default;
+  }
+  .pt-cell.highlight {
+    border-color: #ef4444;
+    box-shadow: 0 0 0 2px #ef4444;
+    z-index: 1; position: relative;
+  }
+</style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-cyan-50 min-h-screen">
+
+<div class="max-w-3xl mx-auto p-4">
+  <div class="text-center mb-6">
+    <h1 class="text-3xl font-bold text-blue-700 mb-1">⚛️ 原子構造 ビジュアルクイズ</h1>
+    <p class="text-sm text-gray-500">電子配置と元素の学習ツール</p>
+  </div>
+
+  <!-- Mode Tabs -->
+  <div class="bg-white rounded-2xl shadow p-4 mb-4">
+    <div class="flex gap-2">
+      <button id="tabExplore" onclick="setTab('explore')"
+        class="flex-1 bg-blue-600 text-white py-2 rounded-lg font-bold text-sm transition">
+        🔬 探索モード
+      </button>
+      <button id="tabQuiz" onclick="setTab('quiz')"
+        class="flex-1 bg-gray-200 text-gray-700 py-2 rounded-lg font-bold text-sm transition">
+        📝 クイズモード
+      </button>
+    </div>
+  </div>
+
+  <!-- Explore Mode -->
+  <div id="explorePanel" class="fade-in">
+    <div class="bg-white rounded-2xl shadow p-4 mb-4">
+      <div class="flex items-center gap-4 mb-4">
+        <label for="atomicNum" class="font-semibold text-gray-700">原子番号:</label>
+        <input type="number" id="atomicNum" min="1" max="36" value="1"
+          class="border-2 border-blue-200 rounded-xl px-3 py-2 w-20 text-center text-lg font-bold focus:outline-none focus:border-blue-500">
+        <button onclick="drawElement(parseInt(document.getElementById('atomicNum').value))"
+          class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-xl font-bold transition">
+          表示
+        </button>
+      </div>
+      <div id="elementInfo" class="text-sm text-gray-600 mb-3 hidden">
+        <span id="elemSymbol" class="text-2xl font-bold text-blue-700 mr-2"></span>
+        <span id="elemName" class="text-xl font-semibold text-gray-700 mr-2"></span>
+        <span id="elemConfig" class="text-sm text-gray-500 font-mono"></span>
+      </div>
+      <div class="flex justify-center">
+        <canvas id="atomCanvas" width="300" height="300"></canvas>
+      </div>
+    </div>
+
+    <!-- Mini Periodic Table -->
+    <div class="bg-white rounded-2xl shadow p-4">
+      <h3 class="font-bold text-sm text-gray-500 uppercase tracking-wide mb-3">周期表（1〜36番）</h3>
+      <div id="periodicTable" class="overflow-x-auto"></div>
+    </div>
+  </div>
+
+  <!-- Quiz Mode -->
+  <div id="quizPanel" class="hidden fade-in">
+    <div class="bg-white rounded-2xl shadow p-4 mb-4">
+      <div class="flex justify-between items-center mb-4">
+        <div>
+          <span class="text-sm text-gray-400">問題 </span>
+          <span id="qNum" class="font-bold text-blue-700">1</span>
+          <span class="text-sm text-gray-400"> / 20</span>
+        </div>
+        <div class="flex gap-4">
+          <div class="text-center">
+            <div class="text-xs text-gray-400">正解</div>
+            <div id="correctCount" class="text-xl font-bold text-green-600">0</div>
+          </div>
+          <div class="text-center">
+            <div class="text-xs text-gray-400">ハイスコア</div>
+            <div id="quizHigh" class="text-xl font-bold text-yellow-500">0</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="quizContent">
+        <div class="text-center mb-3">
+          <p class="text-sm text-gray-500 mb-2">この電子配置の元素は？</p>
+          <canvas id="quizCanvas" width="260" height="260" class="mx-auto"></canvas>
+        </div>
+        <div id="choiceButtons" class="grid grid-cols-2 gap-3 mt-4"></div>
+      </div>
+
+      <div id="quizResult" class="hidden text-center py-6">
+        <div class="text-5xl mb-3" id="resultEmoji">🎉</div>
+        <div id="resultText" class="text-xl font-bold mb-2"></div>
+        <div id="resultScore" class="text-gray-500 mb-4"></div>
+        <div id="scoreChart" class="mb-4"></div>
+        <button onclick="startQuiz()"
+          class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl font-bold transition">
+          もう一度
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+function escapeHtml(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Element data: [symbol, name_jp, atomic_num]
+const ELEMENTS = [
+  [1,  'H',  '水素'],
+  [2,  'He', 'ヘリウム'],
+  [3,  'Li', 'リチウム'],
+  [4,  'Be', 'ベリリウム'],
+  [5,  'B',  'ホウ素'],
+  [6,  'C',  '炭素'],
+  [7,  'N',  '窒素'],
+  [8,  'O',  '酸素'],
+  [9,  'F',  'フッ素'],
+  [10, 'Ne', 'ネオン'],
+  [11, 'Na', 'ナトリウム'],
+  [12, 'Mg', 'マグネシウム'],
+  [13, 'Al', 'アルミニウム'],
+  [14, 'Si', 'ケイ素'],
+  [15, 'P',  'リン'],
+  [16, 'S',  '硫黄'],
+  [17, 'Cl', '塩素'],
+  [18, 'Ar', 'アルゴン'],
+  [19, 'K',  'カリウム'],
+  [20, 'Ca', 'カルシウム'],
+  [21, 'Sc', 'スカンジウム'],
+  [22, 'Ti', 'チタン'],
+  [23, 'V',  'バナジウム'],
+  [24, 'Cr', 'クロム'],
+  [25, 'Mn', 'マンガン'],
+  [26, 'Fe', '鉄'],
+  [27, 'Co', 'コバルト'],
+  [28, 'Ni', 'ニッケル'],
+  [29, 'Cu', '銅'],
+  [30, 'Zn', '亜鉛'],
+  [31, 'Ga', 'ガリウム'],
+  [32, 'Ge', 'ゲルマニウム'],
+  [33, 'As', 'ヒ素'],
+  [34, 'Se', 'セレン'],
+  [35, 'Br', '臭素'],
+  [36, 'Kr', 'クリプトン'],
+];
+
+// Bohr model electron configuration [K, L, M, N]
+function getElectronConfig(z) {
+  const shells = [2, 8, 18, 8]; // max per shell (simplified)
+  const config = [];
+  let remaining = z;
+  for (let i = 0; i < shells.length; i++) {
+    const take = Math.min(remaining, shells[i]);
+    config.push(take);
+    remaining -= take;
+    if (remaining <= 0) break;
+  }
+  return config;
+}
+
+function getElemByZ(z) {
+  return ELEMENTS.find(e => e[0] === z);
+}
+
+function drawBohr(canvas, z, highlight = false) {
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  const cx = W/2, cy = H/2;
+  const config = getElectronConfig(z);
+
+  // Shell radii
+  const shellRadii = [50, 85, 115, 138];
+  const colors = ['#3b82f6','#10b981','#f59e0b','#ec4899'];
+
+  // Draw shells
+  for (let i = 0; i < config.length; i++) {
+    if (config[i] > 0) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, shellRadii[i], 0, Math.PI*2);
+      ctx.strokeStyle = '#e5e7eb';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // Draw nucleus
+  const elem = getElemByZ(z);
+  ctx.beginPath();
+  ctx.arc(cx, cy, 22, 0, Math.PI*2);
+  const grad = ctx.createRadialGradient(cx-5, cy-5, 2, cx, cy, 22);
+  grad.addColorStop(0, '#6366f1');
+  grad.addColorStop(1, '#4338ca');
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.fillStyle = 'white';
+  ctx.font = 'bold 14px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(elem ? elem[1] : z, cx, cy);
+
+  // Draw electrons
+  for (let i = 0; i < config.length; i++) {
+    const count = config[i];
+    if (count === 0) continue;
+    const r = shellRadii[i];
+    for (let e = 0; e < count; e++) {
+      const angle = (2 * Math.PI * e / count) - Math.PI/2;
+      const ex = cx + r * Math.cos(angle);
+      const ey = cy + r * Math.sin(angle);
+      ctx.beginPath();
+      ctx.arc(ex, ey, 5, 0, Math.PI*2);
+      ctx.fillStyle = colors[i];
+      ctx.fill();
+      ctx.strokeStyle = 'white';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+
+  // Shell labels
+  const shellNames = ['K', 'L', 'M', 'N'];
+  for (let i = 0; i < config.length; i++) {
+    if (config[i] > 0) {
+      ctx.fillStyle = '#9ca3af';
+      ctx.font = '10px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(shellNames[i] + '(' + config[i] + ')', cx + shellRadii[i] + 2, cy - shellRadii[i] * 0.4);
+    }
+  }
+}
+
+function drawElement(z) {
+  if (z < 1 || z > 36) return;
+  const elem = getElemByZ(z);
+  if (!elem) return;
+
+  const canvas = document.getElementById('atomCanvas');
+  drawBohr(canvas, z);
+
+  const config = getElectronConfig(z);
+  document.getElementById('elemSymbol').textContent = elem[1];
+  document.getElementById('elemName').textContent = elem[2];
+  document.getElementById('elemConfig').textContent = '電子配置: ' + config.join('-');
+  document.getElementById('elementInfo').classList.remove('hidden');
+
+  renderPeriodicTable(z);
+}
+
+// Periodic table layout (simplified, 1-36)
+// period -> [z values]
+const PERIODS = [
+  [1, 2],
+  [3, 4, 5, 6, 7, 8, 9, 10],
+  [11, 12, 13, 14, 15, 16, 17, 18],
+  [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36],
+];
+
+const ELEM_COLORS = {
+  1: '#fef3c7', 2: '#dbeafe',
+  3: '#fce7f3', 4: '#fce7f3', 5: '#d1fae5', 6: '#d1fae5', 7: '#d1fae5', 8: '#d1fae5', 9: '#fee2e2', 10: '#dbeafe',
+  11: '#fce7f3', 12: '#fce7f3', 13: '#d1fae5', 14: '#d1fae5', 15: '#d1fae5', 16: '#d1fae5', 17: '#fee2e2', 18: '#dbeafe',
+};
+
+function getElemColor(z) {
+  if (ELEM_COLORS[z]) return ELEM_COLORS[z];
+  if (z >= 21 && z <= 30) return '#ede9fe'; // transition metals
+  if (z >= 31 && z <= 36) return '#d1fae5';
+  return '#f3f4f6';
+}
+
+function renderPeriodicTable(highlightZ) {
+  const container = document.getElementById('periodicTable');
+  let html = '';
+  for (const period of PERIODS) {
+    html += '<div class="period-row mb-1">';
+    for (const z of period) {
+      const elem = getElemByZ(z);
+      const isHL = z === highlightZ;
+      const bg = isHL ? '#ef4444' : getElemColor(z);
+      const textColor = isHL ? 'white' : '#1f2937';
+      html += `<div class="pt-cell ${isHL?'highlight':''}"
+        title="${escapeHtml(String(z)+' '+elem[1]+' '+elem[2])}"
+        style="background:${bg};color:${textColor};"
+        onclick="drawElement(${z})"
+        style="cursor:pointer">
+        ${escapeHtml(elem[1])}
+      </div>`;
+    }
+    html += '</div>';
+  }
+  container.innerHTML = html;
+}
+
+// === Quiz Mode ===
+let quizState = {
+  questions: [],
+  current: 0,
+  correct: 0,
+  answered: false,
+};
+
+function setTab(tab) {
+  document.getElementById('tabExplore').className =
+    'flex-1 py-2 rounded-lg font-bold text-sm transition ' + (tab==='explore' ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700');
+  document.getElementById('tabQuiz').className =
+    'flex-1 py-2 rounded-lg font-bold text-sm transition ' + (tab==='quiz' ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-700');
+  document.getElementById('explorePanel').classList.toggle('hidden', tab !== 'explore');
+  document.getElementById('quizPanel').classList.toggle('hidden', tab !== 'quiz');
+  if (tab === 'quiz' && quizState.questions.length === 0) startQuiz();
+}
+
+function startQuiz() {
+  // Build 20 questions
+  const nums = Array.from({length:36}, (_,i) => i+1);
+  // Shuffle
+  for (let i = nums.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i+1));
+    [nums[i], nums[j]] = [nums[j], nums[i]];
+  }
+  quizState.questions = nums.slice(0, 20);
+  quizState.current = 0;
+  quizState.correct = 0;
+  quizState.answered = false;
+
+  document.getElementById('quizResult').classList.add('hidden');
+  document.getElementById('quizContent').classList.remove('hidden');
+  document.getElementById('correctCount').textContent = '0';
+  document.getElementById('quizHigh').textContent = localStorage.getItem('chem_quiz_hi') || '0';
+
+  renderQuestion();
+}
+
+function renderQuestion() {
+  const q = quizState.questions[quizState.current];
+  document.getElementById('qNum').textContent = quizState.current + 1;
+  quizState.answered = false;
+
+  const canvas = document.getElementById('quizCanvas');
+  drawBohr(canvas, q);
+
+  // Build 4 choices: 1 correct + 3 wrong
+  const correct = getElemByZ(q);
+  const pool = ELEMENTS.filter(e => e[0] !== q);
+  const wrongs = [];
+  while (wrongs.length < 3) {
+    const idx = Math.floor(Math.random() * pool.length);
+    if (!wrongs.find(w => w[0] === pool[idx][0])) wrongs.push(pool[idx]);
+  }
+  const choices = [correct, ...wrongs];
+  // Shuffle choices
+  for (let i = choices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i+1));
+    [choices[i], choices[j]] = [choices[j], choices[i]];
+  }
+
+  const container = document.getElementById('choiceButtons');
+  container.innerHTML = choices.map(c =>
+    `<button class="btn-choice border-2 border-gray-200 rounded-xl py-3 px-4 font-bold text-sm hover:border-blue-400 hover:bg-blue-50 transition"
+      onclick="answerQuiz(${c[0]}, ${q})"
+      id="choice-${c[0]}">
+      ${escapeHtml(c[1])} ${escapeHtml(c[2])}
+    </button>`
+  ).join('');
+}
+
+function answerQuiz(chosen, correct) {
+  if (quizState.answered) return;
+  quizState.answered = true;
+
+  const isCorrect = chosen === correct;
+  if (isCorrect) quizState.correct++;
+
+  document.getElementById('correctCount').textContent = quizState.correct;
+
+  // Highlight buttons
+  const buttons = document.querySelectorAll('.btn-choice');
+  buttons.forEach(btn => {
+    btn.disabled = true;
+    const z = parseInt(btn.id.replace('choice-', ''));
+    if (z === correct) btn.classList.add('btn-correct');
+    else if (z === chosen && !isCorrect) btn.classList.add('btn-wrong');
+  });
+
+  setTimeout(() => {
+    quizState.current++;
+    if (quizState.current >= quizState.questions.length) {
+      showQuizResult();
+    } else {
+      renderQuestion();
+    }
+  }, 1200);
+}
+
+function showQuizResult() {
+  const score = quizState.correct;
+  const total = quizState.questions.length;
+  const pct = Math.round(score / total * 100);
+
+  const hi = parseInt(localStorage.getItem('chem_quiz_hi') || '0');
+  if (score > hi) localStorage.setItem('chem_quiz_hi', score);
+  document.getElementById('quizHigh').textContent = Math.max(score, hi);
+
+  document.getElementById('quizContent').classList.add('hidden');
+  document.getElementById('quizResult').classList.remove('hidden');
+
+  const emoji = pct >= 90 ? '🏆' : pct >= 70 ? '🎉' : pct >= 50 ? '👍' : '📚';
+  document.getElementById('resultEmoji').textContent = emoji;
+  document.getElementById('resultText').textContent = `${score} / ${total} 正解`;
+  document.getElementById('resultScore').textContent = `正解率: ${pct}%`;
+
+  // Simple bar chart
+  const bars = quizState.questions.map((z, i) => {
+    const answered = i < total;
+    return `<div style="display:inline-block;width:14px;height:${answered?'32px':'8px'};
+      background:${i < score ? '#059669' : '#dc2626'};margin:1px;border-radius:2px;"
+      title="${getElemByZ(z)?.[2]||z}"></div>`;
+  });
+  document.getElementById('scoreChart').innerHTML =
+    `<div style="display:flex;align-items:flex-end;gap:1px;justify-content:center;">${bars.join('')}</div>`;
+}
+
+// Init
+drawElement(1);
+renderPeriodicTable(1);
+</script>
+</body>
+</html>
